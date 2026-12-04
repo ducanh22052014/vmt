@@ -23,13 +23,17 @@ custom_css = """
 .bb-box { background: #F8F7FF; padding: 16px; border-radius: 16px; border: 1px solid #E2E8F0; text-align: center; }
 .bb-title { font-weight: 700; color: #4C1D95; margin-bottom: 10px; font-size: 15px; }
 .bb-grid { display: inline-grid; gap: 3px; background: #CBD5E1; padding: 4px; border-radius: 8px; }
-.bb-cell { width: 32px; height: 32px; background: #FFFFFF; border-radius: 4px; cursor: pointer; transition: background 0.08s; }
+.bb-cell { width: 32px; height: 32px; background: #FFFFFF; border-radius: 4px; cursor: pointer; transition: background 0.08s; display: flex; align-items: center; justify-content: center; font-weight: bold; color: white; font-size: 14px; }
 .bb-cell.active { background: #8B5CF6; box-shadow: inset 0 0 0 1px #6D28D9; }
+.bb-cell.start { background: #10B981 !important; box-shadow: inset 0 0 0 2px #059669; }
 .bb-pcell { width: 24px; height: 24px; background: #FFFFFF; border-radius: 3px; cursor: pointer; }
 .bb-pcell.active { background: #8B5CF6; }
 .bb-pieces-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-.bb-btn { margin-top: 10px; padding: 6px 14px; border-radius: 8px; border: 1px solid #C4B5FD; background: #EDE9FE; color: #5B21B6; font-weight: 600; cursor: pointer; }
+.bb-btn { margin-top: 6px; padding: 6px 14px; border-radius: 8px; border: 1px solid #C4B5FD; background: #EDE9FE; color: #5B21B6; font-weight: 600; cursor: pointer; }
 .bb-btn:hover { background: #DDD6FE; }
+.bb-btn-green { background: #10B981; color: white; border-color: #059669; }
+.bb-btn-green:hover { background: #059669; }
+.step-hint { margin-top: 10px; font-weight: 700; font-size: 14px; color: #6D28D9; }
 """
 
 LOADER_HTML = """
@@ -42,20 +46,19 @@ LOADER_HTML = """
 </svg></div><div class="loader-text">AI is calculating optimal moves...</div></div>
 """
 
-UI_HTML = """
+UI_BB_HTML = """
 <div class="bb-wrap">
   <div class="bb-box">
     <div class="bb-title">Current Board (Click or Drag)</div>
     <div style="margin-bottom:8px;">
       <label style="font-weight:600;color:#475569;">Grid Size: </label>
       <select id="bb-size" onchange="initBoard(this.value)" style="padding:4px 8px;border-radius:6px;border:1px solid #CBD5E1;">
-        <option value="6">6 x 6</option><option value="7">7 x 7</option>
-        <option value="8" selected>8 x 8</option><option value="9">9 x 9</option>
-        <option value="10">10 x 10</option><option value="11">11 x 11</option><option value="12">12 x 12</option>
+        <option value="6">6 x 6</option><option value="7">7 x 7</option><option value="8" selected>8 x 8</option>
+        <option value="9">9 x 9</option><option value="10">10 x 10</option>
       </select>
     </div>
     <div id="board-grid" class="bb-grid"></div><br>
-    <button class="bb-btn" onclick="clearBoard()">❌</button>
+    <button class="bb-btn" onclick="initBoard(window.bbSize)">❌</button>
   </div>
   <div class="bb-box">
     <div class="bb-title">Select Piece Shapes (5x5)</div>
@@ -68,48 +71,114 @@ UI_HTML = """
   </div>
 </div>
 """
+
+UI_PATH_HTML = """
+<div class="bb-wrap">
+  <div class="bb-box">
+    <div class="bb-title">One-Line Map Board</div>
+    <div style="margin-bottom:8px; display:flex; gap:8px; justify-content:center; align-items:center;">
+      <label style="font-weight:600;color:#475569;">Rows:</label>
+      <input id="p-rows" type="number" value="8" min="6" max="10" onchange="initPathGrid()" style="width:52px;padding:4px;border-radius:6px;border:1px solid #CBD5E1;">
+      <label style="font-weight:600;color:#475569;">Cols:</label>
+      <input id="p-cols" type="number" value="8" min="6" max="10" onchange="initPathGrid()" style="width:52px;padding:4px;border-radius:6px;border:1px solid #CBD5E1;">
+    </div>
+    <div id="path-grid" class="bb-grid"></div>
+    <div id="path-step-hint" class="step-hint">Draw a map</div>
+    <div style="display:flex; gap:8px; justify-content:center;">
+      <button id="btn-path-reset" class="bb-btn" onclick="initPathGrid()">🔄 Reset</button>
+      <button id="btn-path-complete" class="bb-btn bb-btn-green" onclick="completeMap()">✅ Complete</button>
+      <button id="btn-path-edit" class="bb-btn" onclick="editMap()" style="display:none;">✏️ Edit Map</button>
+    </div>
+  </div>
+</div>
+"""
 JS_INIT = """
 () => {
-  window.bbSize = 8;
-  window.bbBoard = Array(64).fill(0);
-  window.bbPieces = [Array(25).fill(0), Array(25).fill(0), Array(25).fill(0)];
   let isDown = false, paintVal = 1;
   document.addEventListener('mouseup', () => { isDown = false; });
+
+  window.bbSize = 8; window.bbBoard = Array(64).fill(0);
+  window.bbPieces = [Array(25).fill(0), Array(25).fill(0), Array(25).fill(0)];
+
   window.initBoard = (sz) => {
     window.bbSize = parseInt(sz);
-    window.bbBoard = Array(window.bbSize * window.bbSize).fill(0);
+    window.bbBoard = Array(window.bbSize ** 2).fill(0);
     const box = document.getElementById('board-grid');
-    box.style.gridTemplateColumns = `repeat(${window.bbSize}, 32px)`;
-    box.innerHTML = '';
+    box.style.gridTemplateColumns = `repeat(${window.bbSize}, 32px)`; box.innerHTML = '';
     for (let i = 0; i < window.bbBoard.length; i++) {
-      const c = document.createElement('div');
-      c.className = 'bb-cell';
+      const c = document.createElement('div'); c.className = 'bb-cell';
       c.onmousedown = (e) => { e.preventDefault(); isDown = true; paintVal = window.bbBoard[i] ? 0 : 1; window.bbBoard[i] = paintVal; c.classList.toggle('active', !!paintVal); };
       c.onmouseenter = () => { if (isDown) { window.bbBoard[i] = paintVal; c.classList.toggle('active', !!paintVal); } };
       box.appendChild(c);
     }
   };
+
   window.initPieces = () => {
     for (let p = 0; p < 3; p++) {
       const box = document.getElementById(`p${p}-grid`);
-      box.style.gridTemplateColumns = 'repeat(5, 24px)';
-      box.innerHTML = '';
+      box.style.gridTemplateColumns = 'repeat(5, 24px)'; box.innerHTML = '';
       for (let i = 0; i < 25; i++) {
-        const c = document.createElement('div');
-        c.className = 'bb-pcell';
+        const c = document.createElement('div'); c.className = 'bb-pcell';
         c.onmousedown = (e) => { e.preventDefault(); isDown = true; paintVal = window.bbPieces[p][i] ? 0 : 1; window.bbPieces[p][i] = paintVal; c.classList.toggle('active', !!paintVal); };
         c.onmouseenter = () => { if (isDown) { window.bbPieces[p][i] = paintVal; c.classList.toggle('active', !!paintVal); } };
         box.appendChild(c);
       }
     }
   };
-  window.clearBoard = () => { window.initBoard(window.bbSize); };
   window.clearPieces = () => { window.bbPieces = [Array(25).fill(0), Array(25).fill(0), Array(25).fill(0)]; window.initPieces(); };
-  window.initBoard(8);
-  window.initPieces();
+
+  window.pRows = 8; window.pCols = 8; window.pGrid = Array(36).fill(1); window.pPhase = 'draw';
+  window.completeMap = () => {
+    window.pPhase = 'start';
+    document.getElementById('path-step-hint').innerText = 'Choose a start';
+    document.getElementById('btn-path-complete').style.display = 'none';
+    document.getElementById('btn-path-edit').style.display = 'inline-block';
+  };
+  window.editMap = () => {
+    window.pPhase = 'draw';
+    window.pGrid = window.pGrid.map(v => v === 2 ? 0 : v);
+    document.querySelectorAll('#path-grid .bb-cell').forEach(x => { x.classList.remove('start'); x.innerText = ''; });
+    document.getElementById('path-step-hint').innerText = 'Draw a map';
+    document.getElementById('btn-path-complete').style.display = 'inline-block';
+    document.getElementById('btn-path-edit').style.display = 'none';
+  };
+  window.initPathGrid = () => {
+    window.pRows = parseInt(document.getElementById('p-rows').value) || 6;
+    window.pCols = parseInt(document.getElementById('p-cols').value) || 6;
+    window.pGrid = Array(window.pRows * window.pCols).fill(1);
+    window.pPhase = 'draw';
+    document.getElementById('path-step-hint').innerText = 'Draw a map';
+    document.getElementById('btn-path-complete').style.display = 'inline-block';
+    document.getElementById('btn-path-edit').style.display = 'none';
+    const box = document.getElementById('path-grid');
+    box.style.gridTemplateColumns = `repeat(${window.pCols}, 32px)`; box.innerHTML = '';
+    for (let i = 0; i < window.pGrid.length; i++) {
+      const c = document.createElement('div'); c.className = 'bb-cell active';
+      c.onmousedown = (e) => {
+        e.preventDefault(); isDown = true;
+        if (window.pPhase === 'draw') {
+          paintVal = window.pGrid[i] === 1 ? 0 : 1;
+          window.pGrid[i] = paintVal;
+          c.classList.toggle('active', paintVal === 1);
+        } else if (window.pPhase === 'start' && window.pGrid[i] !== 1) {
+          window.pGrid = window.pGrid.map(v => v === 2 ? 0 : v);
+          document.querySelectorAll('#path-grid .bb-cell').forEach(x => { x.classList.remove('start'); x.innerText = ''; });
+          window.pGrid[i] = 2; c.classList.add('start'); c.innerText = 'S';
+        }
+      };
+      c.onmouseenter = () => {
+        if (isDown && window.pPhase === 'draw') {
+          window.pGrid[i] = paintVal;
+          c.classList.toggle('active', paintVal === 1);
+        }
+      };
+      box.appendChild(c);
+    }
+  };
+
+  window.initBoard(8); window.initPieces(); window.initPathGrid();
 }
 """
-
 def trim(p):
     pts = np.argwhere(p == 1)
     if pts.size == 0: return None
@@ -173,18 +242,11 @@ def make_imgs(steps, R, C):
 
 def run_solver(json_str):
     yield gr.update(value=LOADER_HTML, visible=True), []
-    time.sleep(1.8)
-    if not json_str:
-        gr.Warning("Please select at least 1 piece in the 5x5 grids.")
-        yield gr.update(visible=False), []
-        return
+    time.sleep(1.0)
     data = json.loads(json_str)
     sz = int(data["size"])
     bg = np.array(data["board"], dtype=int).reshape((sz, sz))
-    pcs = []
-    for i, raw in enumerate(data["pieces"]):
-        t = trim(np.array(raw, dtype=int).reshape((5, 5)))
-        if t is not None: pcs.append((t, i))
+    pcs = [(t, i) for i, raw in enumerate(data["pieces"]) if (t := trim(np.array(raw, dtype=int).reshape((5, 5)))) is not None]
     if not pcs:
         gr.Warning("Please select at least 1 piece in the 5x5 grids.")
         yield gr.update(visible=False), []
@@ -196,19 +258,86 @@ def run_solver(json_str):
         return
     yield gr.update(visible=False), make_imgs(steps, sz, sz)
 
+def solve_one_line(grid):
+    R, C = grid.shape
+    walkable = [(r, c) for r in range(R) for c in range(C) if grid[r, c] != 1]
+    target_len = len(walkable)
+    if target_len < 2: return None
+
+    starts = [(r, c) for r in range(R) for c in range(C) if grid[r, c] == 2]
+    if not starts: starts = walkable
+
+    dirs = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+    visited = set()
+
+    def neighbors(r, c):
+        return [(r + dr, c + dc) for dr, dc in dirs if 0 <= r + dr < R and 0 <= c + dc < C and grid[r + dr, c + dc] != 1 and (r + dr, c + dc) not in visited]
+
+    def dfs(r, c, path):
+        if len(path) == target_len: return list(path)
+        for nr, nc in sorted(neighbors(r, c), key=lambda pos: len(neighbors(*pos))):
+            visited.add((nr, nc)); path.append((nr, nc))
+            if (res := dfs(nr, nc, path)): return res
+            path.pop(); visited.remove((nr, nc))
+        return None
+
+    for sr, sc in starts:
+        visited = {(sr, sc)}
+        if (ans := dfs(sr, sc, [(sr, sc)])): return ans
+    return None
+
+def draw_path_img(grid, path):
+    R, C = grid.shape; cs, m = 48, 20
+    w, h = C * cs + m * 2, R * cs + m * 2
+    img = Image.new("RGB", (w, h), (255, 255, 255)); d = ImageDraw.Draw(img)
+    for r in range(R):
+        for c in range(C):
+            fill_c = (139, 92, 246) if grid[r, c] == 1 else (248, 247, 255)
+            d.rectangle((m+c*cs, m+r*cs, m+(c+1)*cs, m+(r+1)*cs), fill=fill_c, outline=(203, 213, 225), width=2)
+    pts = [(m + c * cs + cs // 2, m + r * cs + cs // 2) for r, c in path]
+    if len(pts) > 1: d.line(pts, fill=(109, 40, 217), width=10, joint="curve")
+    for idx, (px, py) in enumerate(pts):
+        color = (16, 185, 129) if idx == 0 else ((239, 68, 68) if idx == len(pts)-1 else (139, 92, 246))
+        rad = 12 if idx in (0, len(pts)-1) else 5
+        d.ellipse((px-rad, py-rad, px+rad, py+rad), fill=color)
+    return img
+
+def run_path_solver(json_str):
+    yield gr.update(value=LOADER_HTML, visible=True), None
+    time.sleep(1.0)
+    data = json.loads(json_str)
+    R, C = int(data["rows"]), int(data["cols"])
+    grid = np.array(data["grid"], dtype=int).reshape((R, C))
+    path = solve_one_line(grid)
+    if not path:
+        gr.Warning("No valid one-line path found! Please check your start point or map.")
+        yield gr.update(visible=False), None
+        return
+    yield gr.update(visible=False), draw_path_img(grid, path)
+
 with gr.Blocks(title="VMT 2.5 Model", css=custom_css) as demo:
-    gr.Markdown("## 🥏VMT 2.5")
-    gr.HTML(UI_HTML)
-    state_box = gr.Textbox(visible=False)
-    sb = gr.Button("Solve", variant="primary")
-    lb, gl = gr.HTML(visible=False), gr.Gallery(label="Answer", columns=3)
+    gr.Markdown("## 🥏 VMT 2.5")
+    with gr.Tabs():
+        with gr.Tab("Block Blast Solver"):
+            gr.HTML(UI_BB_HTML)
+            state_box = gr.Textbox(visible=False)
+            sb = gr.Button("Solve", variant="primary")
+            lb, gl = gr.HTML(visible=False), gr.Gallery(label="Answer", columns=3)
+            sb.click(
+                fn=run_solver, inputs=[state_box], outputs=[lb, gl],
+                js="(x) => JSON.stringify({size: window.bbSize, board: window.bbBoard, pieces: window.bbPieces})",
+                show_progress="hidden"
+            )
+        with gr.Tab("One-Line Solver"):
+            gr.HTML(UI_PATH_HTML)
+            p_state = gr.Textbox(visible=False)
+            pb = gr.Button("Solve", variant="primary")
+            plb, p_img = gr.HTML(visible=False), gr.Image(label="Answer (Green: Start ➔ Red: End)", type="pil")
+            pb.click(
+                fn=run_path_solver, inputs=[p_state], outputs=[plb, p_img],
+                js="(x) => JSON.stringify({rows: window.pRows, cols: window.pCols, grid: window.pGrid})",
+                show_progress="hidden"
+            )
     demo.load(None, None, None, js=JS_INIT)
-    sb.click(
-        fn=run_solver,
-        inputs=[state_box],
-        outputs=[lb, gl],
-        js="(x) => JSON.stringify({size: window.bbSize, board: window.bbBoard, pieces: window.bbPieces})",
-        show_progress="hidden"
-    )
 
 demo.launch(server_name="0.0.0.0", server_port=7860)
