@@ -92,6 +92,7 @@ UI_PATH_HTML = """
   </div>
 </div>
 """
+
 JS_INIT = """
 () => {
   let isDown = false, paintVal = 1;
@@ -104,6 +105,7 @@ JS_INIT = """
     window.bbSize = parseInt(sz);
     window.bbBoard = Array(window.bbSize ** 2).fill(0);
     const box = document.getElementById('board-grid');
+    if (!box) return;
     box.style.gridTemplateColumns = `repeat(${window.bbSize}, 32px)`; box.innerHTML = '';
     for (let i = 0; i < window.bbBoard.length; i++) {
       const c = document.createElement('div'); c.className = 'bb-cell';
@@ -116,6 +118,7 @@ JS_INIT = """
   window.initPieces = () => {
     for (let p = 0; p < 3; p++) {
       const box = document.getElementById(`p${p}-grid`);
+      if (!box) continue;
       box.style.gridTemplateColumns = 'repeat(5, 24px)'; box.innerHTML = '';
       for (let i = 0; i < 25; i++) {
         const c = document.createElement('div'); c.className = 'bb-pcell';
@@ -127,7 +130,7 @@ JS_INIT = """
   };
   window.clearPieces = () => { window.bbPieces = [Array(25).fill(0), Array(25).fill(0), Array(25).fill(0)]; window.initPieces(); };
 
-  window.pRows = 8; window.pCols = 8; window.pGrid = Array(36).fill(1); window.pPhase = 'draw';
+  window.pRows = 8; window.pCols = 8; window.pGrid = Array(64).fill(1); window.pPhase = 'draw';
   window.completeMap = () => {
     window.pPhase = 'start';
     document.getElementById('path-step-hint').innerText = 'Choose a start';
@@ -143,14 +146,15 @@ JS_INIT = """
     document.getElementById('btn-path-edit').style.display = 'none';
   };
   window.initPathGrid = () => {
-    window.pRows = parseInt(document.getElementById('p-rows').value) || 6;
-    window.pCols = parseInt(document.getElementById('p-cols').value) || 6;
+    const box = document.getElementById('path-grid');
+    if (!box) return;
+    window.pRows = parseInt(document.getElementById('p-rows').value) || 8;
+    window.pCols = parseInt(document.getElementById('p-cols').value) || 8;
     window.pGrid = Array(window.pRows * window.pCols).fill(1);
     window.pPhase = 'draw';
     document.getElementById('path-step-hint').innerText = 'Draw a map';
     document.getElementById('btn-path-complete').style.display = 'inline-block';
     document.getElementById('btn-path-edit').style.display = 'none';
-    const box = document.getElementById('path-grid');
     box.style.gridTemplateColumns = `repeat(${window.pCols}, 32px)`; box.innerHTML = '';
     for (let i = 0; i < window.pGrid.length; i++) {
       const c = document.createElement('div'); c.className = 'bb-cell active';
@@ -263,10 +267,7 @@ def solve_one_line(grid):
     walkable = [(r, c) for r in range(R) for c in range(C) if grid[r, c] != 1]
     target_len = len(walkable)
     if target_len < 2: return None
-
-    starts = [(r, c) for r in range(R) for c in range(C) if grid[r, c] == 2]
-    if not starts: starts = walkable
-
+    starts = [(r, c) for r in range(R) for c in range(C) if grid[r, c] == 2] or walkable
     dirs = [(-1, 0), (1, 0), (0, -1), (0, 1)]
     visited = set()
 
@@ -323,21 +324,16 @@ with gr.Blocks(title="VMT 2.5 Model", css=custom_css) as demo:
             state_box = gr.Textbox(visible=False)
             sb = gr.Button("Solve", variant="primary")
             lb, gl = gr.HTML(visible=False), gr.Gallery(label="Answer", columns=3)
-            sb.click(
-                fn=run_solver, inputs=[state_box], outputs=[lb, gl],
-                js="(x) => JSON.stringify({size: window.bbSize, board: window.bbBoard, pieces: window.bbPieces})",
-                show_progress="hidden"
-            )
-        with gr.Tab("One-Line Solver"):
+            sb.click(fn=run_solver, inputs=[state_box], outputs=[lb, gl], js="(x) => JSON.stringify({size: window.bbSize, board: window.bbBoard, pieces: window.bbPieces})", show_progress="hidden")
+        with gr.Tab("One-Line Solver") as t_path:
             gr.HTML(UI_PATH_HTML)
             p_state = gr.Textbox(visible=False)
             pb = gr.Button("Solve", variant="primary")
             plb, p_img = gr.HTML(visible=False), gr.Image(label="Answer (Green: Start ➔ Red: End)", type="pil")
-            pb.click(
-                fn=run_path_solver, inputs=[p_state], outputs=[plb, p_img],
-                js="(x) => JSON.stringify({rows: window.pRows, cols: window.pCols, grid: window.pGrid})",
-                show_progress="hidden"
-            )
+            pb.click(fn=run_path_solver, inputs=[p_state], outputs=[plb, p_img], js="(x) => JSON.stringify({rows: window.pRows, cols: window.pCols, grid: window.pGrid})", show_progress="hidden")
+            t_path.select(None, None, None, js="() => { const b = document.getElementById('path-grid'); if (b && !b.children.length) window.initPathGrid(); }")
     demo.load(None, None, None, js=JS_INIT)
 
 demo.launch(server_name="0.0.0.0", server_port=7860)
+
+
